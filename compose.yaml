@@ -1,0 +1,60 @@
+services:
+  php:
+    build: ./php
+    ports:
+      - "127.0.0.1:8082:80"
+    volumes:
+      - ./app:/var/www/html
+    environment:
+      COMPOSER_ALLOW_SUPERUSER: "1"
+      APP_OWNER_UID: "${HOST_UID:-1000}"
+      APP_OWNER_GID: "${HOST_GID:-1000}"
+
+      DB_CONNECTION: mysql
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_DATABASE: laravel_db
+      DB_USERNAME: laravel_user
+      DB_PASSWORD: example_password
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+
+        if [ ! -f artisan ]; then
+          echo "Laravelプロジェクトを作成します"
+          composer create-project laravel/laravel .
+          php artisan migrate --force
+          chown -R "$$APP_OWNER_UID:$$APP_OWNER_GID" /var/www/html
+        elif [ ! -f vendor/autoload.php ]; then
+          echo "必要なライブラリをインストールします"
+          composer install
+          chown -R "$$APP_OWNER_UID:$$APP_OWNER_GID" vendor
+        fi
+
+        chown -R www-data:www-data storage bootstrap/cache
+        exec apache2-foreground
+
+  db:
+    build: ./mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: example_root_password
+      MYSQL_DATABASE: laravel_db
+      MYSQL_USER: laravel_user
+      MYSQL_PASSWORD: example_password
+    ports:
+      - "127.0.0.1:3309:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: 'mysqladmin ping -h localhost -u root -p"$$MYSQL_ROOT_PASSWORD" --silent'
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  mysql_data:
